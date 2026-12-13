@@ -22,7 +22,8 @@
       position: relative;
       width: 100%;
       max-width: 640px;
-      aspect-ratio: 4/3;
+      max-height: 75vh;
+      aspect-ratio: 4 / 3;
       background: #000;
       border-radius: 12px;
       overflow: hidden;
@@ -34,7 +35,7 @@
       left: 0;
       width: 100%;
       height: 100%;
-      object-fit: cover;
+      object-fit: contain;
     }
     canvas {
       cursor: pointer;
@@ -148,6 +149,8 @@
         });
         video.srcObject = stream;
         video.onloadedmetadata = () => {
+          const container = document.querySelector('.camera-container');
+          container.style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
           overlay.width = video.videoWidth;
           overlay.height = video.videoHeight;
           captureCanvas.width = video.videoWidth;
