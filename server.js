@@ -6,7 +6,8 @@ const app = express();
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-const ai = new GoogleGenAI();
+// Pasar apiKey explícitamente evita el error de options undefined
+const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
 app.post('/api/check-math', async (req, res) => {
   try {
