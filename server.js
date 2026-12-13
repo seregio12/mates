@@ -60,4 +60,13 @@ app.post('/api/check-math', async (req, res) => {
       }
     });
 
-    const results = JSON.parse
+    const results = JSON.parse(response.text);
+    res.json({ operations: results });
+  } catch (error) {
+    console.error('Error con Gemini:', error);
+    res.status(500).json({ error: 'Error procesando la imagen' });
+  }
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`Servidor corriendo en puerto ${PORT}`));
