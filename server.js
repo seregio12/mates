@@ -6,7 +6,6 @@ const app = express();
 app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-// Pasar apiKey explícitamente evita el error de options undefined
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
 app.post('/api/check-math', async (req, res) => {
@@ -23,7 +22,8 @@ app.post('/api/check-math', async (req, res) => {
       Ignora operaciones sin signo igual o sin resultado escrito.
       Para cada operación encontrada:
       1. Evalúa si el resultado escrito es matemáticamente correcto.
-      2. Devuelve su cuadro delimitador (box_2d) normalizado en escala de 0 a 1000 en formato [ymin, xmin, ymax, xmax].
+      2. Si es incorrecta (isCorrect = false), escribe en "feedback" una explicación corta y clara de en qué consistió el error y cuál es el resultado correcto. Si es correcta, pon "".
+      3. Devuelve su cuadro delimitador (box_2d) normalizado en escala de 0 a 1000 en formato [ymin, xmin, ymax, xmax].
     `;
 
     const response = await ai.models.generateContent({
@@ -47,13 +47,14 @@ app.post('/api/check-math', async (req, res) => {
             properties: {
               equation: { type: Type.STRING, description: 'La operación leída' },
               isCorrect: { type: Type.BOOLEAN, description: 'True si es correcta, false si es incorrecta' },
+              feedback: { type: Type.STRING, description: 'Explicación breve del fallo y resultado correcto si es incorrecta' },
               box_2d: {
                 type: Type.ARRAY,
                 items: { type: Type.INTEGER },
                 description: 'Coordenadas [ymin, xmin, ymax, xmax] de 0 a 1000'
               }
             },
-            required: ['equation', 'isCorrect', 'box_2d']
+            required: ['equation', 'isCorrect', 'feedback', 'box_2d']
           }
         }
       }
