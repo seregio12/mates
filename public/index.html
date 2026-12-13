@@ -14,7 +14,9 @@
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      height: 100vh;
+      min-height: 100vh;
+      padding: 16px;
+      box-sizing: border-box;
     }
     .camera-container {
       position: relative;
@@ -34,10 +36,71 @@
       height: 100%;
       object-fit: cover;
     }
+    canvas {
+      cursor: pointer;
+    }
+    .controls {
+      margin-top: 14px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      justify-content: center;
+      max-width: 640px;
+    }
+    button, input[type="number"] {
+      border-radius: 8px;
+      border: 1px solid #333;
+      font-size: 0.95rem;
+      padding: 8px 12px;
+    }
+    button {
+      background: #2563eb;
+      color: white;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover {
+      background: #1d4ed8;
+    }
+    button.secondary {
+      background: #27272a;
+    }
+    button.secondary.active {
+      background: #16a34a;
+      border-color: #16a34a;
+    }
+    input[type="number"] {
+      width: 100px;
+      background: #1c1c1f;
+      color: white;
+    }
+    label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.9rem;
+      color: #d4d4d8;
+    }
     #status {
-      margin-top: 15px;
+      margin-top: 10px;
       font-size: 0.9rem;
       color: #aaa;
+      text-align: center;
+    }
+    #detail-box {
+      margin-top: 12px;
+      max-width: 640px;
+      width: 100%;
+      background: #1c1c1f;
+      border-left: 4px solid #ff3333;
+      border-radius: 8px;
+      padding: 12px 14px;
+      display: none;
+      box-sizing: border-box;
+    }
+    #detail-box.correct {
+      border-left-color: #00ff66;
     }
   </style>
 </head>
@@ -46,18 +109,36 @@
     <video id="video" autoplay playsinline></video>
     <canvas id="overlay"></canvas>
   </div>
+
+  <div class="controls">
+    <button id="analyze-btn" type="button">Analizar ahora</button>
+    <button id="auto-toggle" class="secondary" type="button">Auto: OFF</button>
+    <label>
+      Intervalo (ms):
+      <input id="interval-ms" type="number" min="500" step="100" value="1500">
+    </label>
+  </div>
+
   <div id="status">Iniciando cámara...</div>
+  <div id="detail-box"></div>
 
   <script>
     const video = document.getElementById('video');
     const overlay = document.getElementById('overlay');
     const ctx = overlay.getContext('2d');
     const statusText = document.getElementById('status');
+    const analyzeBtn = document.getElementById('analyze-btn');
+    const autoToggle = document.getElementById('auto-toggle');
+    const intervalInput = document.getElementById('interval-ms');
+    const detailBox = document.getElementById('detail-box');
 
     const captureCanvas = document.createElement('canvas');
     const captureCtx = captureCanvas.getContext('2d');
 
     let isProcessing = false;
+    let autoTimer = null;
+    let autoEnabled = false;
+    let renderedBoxes = [];
 
     async function startCamera() {
       try {
@@ -71,8 +152,7 @@
           overlay.height = video.videoHeight;
           captureCanvas.width = video.videoWidth;
           captureCanvas.height = video.videoHeight;
-          statusText.textContent = 'Apunta a una operación matemática (ej. 3 + 4 = 7)';
-          setInterval(analyzeFrame, 1500);
+          statusText.textContent = 'Pulsa "Analizar ahora" o activa el modo automático.';
         };
       } catch (err) {
         statusText.textContent = 'Error al acceder a la cámara: ' + err.message;
@@ -94,8 +174,11 @@
           body: JSON.stringify({ imageBase64 })
         });
         const data = await res.json();
-        drawBoxes(data.operations || []);
-        statusText.textContent = `Operaciones detectadas: ${(data.operations || []).length}`;
+        const ops = data.operations || [];
+        drawBoxes(ops);
+        statusText.textContent = ops.length
+          ? `Operaciones detectadas: ${ops.length} (toca un recuadro para ver detalles)`
+          : 'No se detectaron operaciones con resultado.';
       } catch (e) {
         console.error(e);
         statusText.textContent = 'Error de conexión con el servidor';
@@ -104,8 +187,45 @@
       }
     }
 
+    function stopAutoLoop() {
+      if (autoTimer) {
+        clearInterval(autoTimer);
+        autoTimer = null;
+      }
+    }
+
+    function startAutoLoop() {
+      stopAutoLoop();
+      const ms = Math.max(500, parseInt(intervalInput.value, 10) || 1500);
+      intervalInput.value = ms;
+      analyzeFrame();
+      autoTimer = setInterval(analyzeFrame, ms);
+    }
+
+    autoToggle.addEventListener('click', () => {
+      autoEnabled = !autoEnabled;
+      autoToggle.textContent = autoEnabled ? 'Auto: ON' : 'Auto: OFF';
+      autoToggle.classList.toggle('active', autoEnabled);
+      if (autoEnabled) {
+        startAutoLoop();
+      } else {
+        stopAutoLoop();
+        statusText.textContent = 'Modo automático desactivado.';
+      }
+    });
+
+    intervalInput.addEventListener('change', () => {
+      if (autoEnabled) {
+        startAutoLoop();
+      }
+    });
+
+    analyzeBtn.addEventListener('click', analyzeFrame);
+
     function drawBoxes(operations) {
       ctx.clearRect(0, 0, overlay.width, overlay.height);
+      renderedBoxes = [];
+      detailBox.style.display = 'none';
 
       operations.forEach(op => {
         const [ymin, xmin, ymax, xmax] = op.box_2d;
@@ -118,8 +238,36 @@
         ctx.strokeStyle = op.isCorrect ? '#00ff66' : '#ff3333';
         ctx.lineWidth = 4;
         ctx.strokeRect(x, y, width, height);
+
+        renderedBoxes.push({ x, y, width, height, op });
       });
     }
+
+    overlay.addEventListener('click', (event) => {
+      const rect = overlay.getBoundingClientRect();
+      const scaleX = overlay.width / rect.width;
+      const scaleY = overlay.height / rect.height;
+      const clickX = (event.clientX - rect.left) * scaleX;
+      const clickY = (event.clientY - rect.top) * scaleY;
+
+      const hit = renderedBoxes.find(b =>
+        clickX >= b.x && clickX <= b.x + b.width &&
+        clickY >= b.y && clickY <= b.y + b.height
+      );
+
+      if (!hit) return;
+
+      const { op } = hit;
+      detailBox.style.display = 'block';
+      detailBox.classList.toggle('correct', Boolean(op.isCorrect));
+
+      if (op.isCorrect) {
+        detailBox.innerHTML = `<strong>${op.equation}</strong><br>La operación es correcta.`;
+      } else {
+        const reason = op.feedback || 'El resultado escrito no coincide con el cálculo correcto.';
+        detailBox.innerHTML = `<strong>${op.equation}</strong><br>${reason}`;
+      }
+    });
 
     startCamera();
   </script>
