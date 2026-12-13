@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Corrector Matemático en Vivo - Gemini</title>
+  <style>
+    body {
+      margin: 0;
+      background: #111;
+      color: white;
+      font-family: system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+    }
+    .camera-container {
+      position: relative;
+      width: 100%;
+      max-width: 640px;
+      aspect-ratio: 4/3;
+      background: #000;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 8px 30px rgba(0,0,0,0.5);
+    }
+    video, canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    #status {
+      margin-top: 15px;
+      font-size: 0.9rem;
+      color: #aaa;
+    }
+  </style>
+</head>
+<body>
+  <div class="camera-container">
+    <video id="video" autoplay playsinline></video>
+    <canvas id="overlay"></canvas>
+  </div>
+  <div id="status">Iniciando cámara...</div>
+
+  <script>
+    const video = document.getElementById('video');
+    const overlay = document.getElementById('overlay');
+    const ctx = overlay.getContext('2d');
+    const statusText = document.getElementById('status');
+
+    const captureCanvas = document.createElement('canvas');
+    const captureCtx = captureCanvas.getContext('2d');
+
+    let isProcessing = false;
+
+    async function startCamera() {
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 } },
+          audio: false
+        });
+        video.srcObject = stream;
+        video.onloadedmetadata = () => {
+          overlay.width = video.videoWidth;
+          overlay.height = video.videoHeight;
+          captureCanvas.width = video.videoWidth;
+          captureCanvas.height = video.videoHeight;
+          statusText.textContent = 'Apunta a una operación matemática (ej. 3 + 4 = 7)';
+          setInterval(analyzeFrame, 1500);
+        };
+      } catch (err) {
+        statusText.textContent = 'Error al acceder a la cámara: ' + err.message;
+      }
+    }
+
+    async function analyzeFrame() {
+      if (isProcessing || video.readyState !== 4) return;
+      isProcessing = true;
+      statusText.textContent = 'Analizando...';
+
+      captureCtx.drawImage(video, 0, 0, captureCanvas.width, captureCanvas.height);
+      const imageBase64 = captureCanvas.toDataURL('image/jpeg', 0.7);
+
+      try {
+        const res = await fetch('/api/check-math', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ imageBase64 })
+        });
+        const data = await res.json();
+        drawBoxes(data.operations || []);
+        statusText.textContent = `Operaciones detectadas: ${(data.operations || []).length}`;
+      } catch (e) {
+        console.error(e);
+        statusText.textContent = 'Error de conexión con el servidor';
+      } finally {
+        isProcessing = false;
+      }
+    }
+
+    function drawBoxes(operations) {
+      ctx.clearRect(0, 0, overlay.width, overlay.height);
+
+      operations.forEach(op => {
+        const [ymin, xmin, ymax, xmax] = op.box_2d;
+
+        const x = (xmin / 1000) * overlay.width;
+        const y = (ymin / 1000) * overlay.height;
+        const width = ((xmax - xmin) / 1000) * overlay.width;
+        const height = ((ymax - ymin) / 1000) * overlay.height;
+
+        ctx.strokeStyle = op.isCorrect ? '#00ff66' : '#ff3333';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(x, y, width, height);
+
+        ctx.fillStyle = op.isCorrect ? '#00ff66' : '#ff3333';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.fillText(op.isCorrect ? '✔ Correcto' : '✘ Incorrecto', x, y > 20 ? y - 6 : y + height + 18);
+      });
+    }
+
+    startCamera();
+  </script>
+</body>
+</html>
